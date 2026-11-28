@@ -1,0 +1,15 @@
+name: RecipiePlugin
+version: 1.0.0
+main: com.horridsf.recipie.RecipiesPlugin
+api-version: '1.21'
+description: A shared recipe book with player-created recipes.
+commands:
+  recipies:
+    description: Open the shared recipe book or create a recipe.
+    usage: /recipies [create]
+    aliases: [recipes]
+    permission: recipies.use
+permissions:
+  recipies.use:
+    description: Use the shared recipe book and create recipes.
+    default: true
