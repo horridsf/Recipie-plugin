@@ -279,17 +279,20 @@ public final class RecipiesPlugin extends JavaPlugin implements Listener, Comman
             player.sendMessage(ChatColor.YELLOW + "Recipe creation cancelled.");
             return;
         }
-        if (name.isBlank() || name.length() > 48) {
+        String formattedName = ChatColor.translateAlternateColorCodes('&', name);
+        String plainName = ChatColor.stripColor(formattedName);
+        if (plainName.isBlank() || plainName.length() > 48) {
             player.sendMessage(ChatColor.RED + "Recipe names must be between 1 and 48 characters. Start again with /recipies create.");
             return;
         }
-        if (recipes.values().stream().anyMatch(recipe -> recipe.name().equalsIgnoreCase(name))) {
+        if (recipes.values().stream().anyMatch(recipe ->
+                ChatColor.stripColor(recipe.name()).equalsIgnoreCase(plainName))) {
             waitingForName.put(playerId, matrix);
             player.sendMessage(ChatColor.RED + "That recipe name is already in use. Type a different name, or cancel.");
             return;
         }
 
-        SharedRecipe recipe = new SharedRecipe(name, matrix);
+        SharedRecipe recipe = new SharedRecipe(formattedName, matrix);
         String id = UUID.randomUUID().toString();
         if (!saveRecipe(id, recipe)) {
             player.sendMessage(ChatColor.RED + "The recipe could not be saved. Check the server log and try again.");
@@ -297,7 +300,7 @@ public final class RecipiesPlugin extends JavaPlugin implements Listener, Comman
         }
 
         recipes.put(id, recipe);
-        Bukkit.broadcastMessage(ChatColor.GREEN + "Recipe created: " + ChatColor.GOLD + name
+        Bukkit.broadcastMessage(ChatColor.GREEN + "Recipe created: " + ChatColor.GOLD + formattedName
                 + ChatColor.GREEN + " — use /recipies to see it!");
     }
 

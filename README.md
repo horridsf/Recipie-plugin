@@ -7,6 +7,7 @@ A Paper plugin that lets players publish recipes to a shared in-game recipe book
 - `/recipies` opens the shared recipe book.
 - Click a recipe in the book to view its ingredient layout in a read-only crafting-grid menu. Items cannot be moved or taken from this menu. Use the book button to return to the same page.
 - `/recipies create` opens a crafting table. Place ingredients in its 3x3 grid, click the green dye to confirm, then type a name in chat. The recipe is saved for the whole server and announced to everyone.
+- Recipe names support Minecraft formatting codes using `&` (for example, `&6Golden Apple` displays in gold). Formatting codes do not count toward the 48-character visible-name limit.
 - Type `cancel` when prompted for a name to stop without publishing.
 
 Recipes are stored in `plugins/RecipiePlugin/recipes.yml` and remain available after server restarts. The recipe book lists each recipe's ingredients and grid positions.
