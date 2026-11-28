@@ -19,6 +19,7 @@ import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.inventory.CraftingInventory;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -36,8 +37,10 @@ import java.util.logging.Level;
 
 public final class RecipiesPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private static final String MENU_TITLE = ChatColor.DARK_GREEN + "Shared Recipies";
+    private static final String RECIPE_VIEW_TITLE = ChatColor.DARK_GREEN + "Recipe: ";
     private static final String CONFIRM_NAME = ChatColor.GREEN + "Confirm recipe";
     private static final int PAGE_SIZE = 45;
+    private static final int[] RECIPE_VIEW_SLOTS = {10, 11, 12, 19, 20, 21, 28, 29, 30};
 
     private final Map<String, SharedRecipe> recipes = new LinkedHashMap<>();
     private final Map<UUID, Boolean> creating = new ConcurrentHashMap<>();
@@ -71,7 +74,11 @@ public final class RecipiesPlugin extends JavaPlugin implements Listener, Comman
         }
 
         if (args.length > 0 && args[0].equalsIgnoreCase("create")) {
-            beginCreation(player);
+            if (!player.hasPermission("recipies.create")) {
+                player.sendMessage(ChatColor.RED + "You don't have permission to create recipes.");
+            } else {
+                beginCreation(player);
+            }
         } else if (args.length == 0) {
             openRecipeBook(player, 0);
         } else {
@@ -82,7 +89,8 @@ public final class RecipiesPlugin extends JavaPlugin implements Listener, Comman
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (args.length == 1 && "create".startsWith(args[0].toLowerCase())) {
+        if (sender.hasPermission("recipies.create")
+                && args.length == 1 && "create".startsWith(args[0].toLowerCase())) {
             return List.of("create");
         }
         return List.of();
@@ -121,18 +129,48 @@ public final class RecipiesPlugin extends JavaPlugin implements Listener, Comman
         if (currentPage > 0) {
             inventory.setItem(45, namedItem(Material.ARROW, ChatColor.YELLOW + "Previous page", List.of()));
         }
-        inventory.setItem(49, namedItem(Material.CRAFTING_TABLE, ChatColor.GREEN + "Create a recipe", List.of(
-                ChatColor.GRAY + "Build it in the crafting grid."
-        )));
+        if (player.hasPermission("recipies.create")) {
+            inventory.setItem(49, namedItem(Material.CRAFTING_TABLE, ChatColor.GREEN + "Create a recipe", List.of(
+                    ChatColor.GRAY + "Build it in the crafting grid."
+            )));
+        }
         if (currentPage + 1 < pageCount) {
             inventory.setItem(53, namedItem(Material.ARROW, ChatColor.YELLOW + "Next page", List.of()));
         }
         player.openInventory(inventory);
     }
 
+    private void openRecipeView(Player player, SharedRecipe recipe, int returnPage) {
+        RecipeViewHolder holder = new RecipeViewHolder(returnPage);
+        Inventory inventory = Bukkit.createInventory(holder, 36, RECIPE_VIEW_TITLE + recipe.name());
+        holder.setInventory(inventory);
+        ItemStack filler = namedItem(Material.GRAY_STAINED_GLASS_PANE, " ", List.of());
+        for (int slot = 0; slot < inventory.getSize(); slot++) {
+            inventory.setItem(slot, filler);
+        }
+
+        ItemStack[] matrix = recipe.matrix();
+        for (int i = 0; i < RECIPE_VIEW_SLOTS.length; i++) {
+            ItemStack ingredient = matrix[i];
+            inventory.setItem(RECIPE_VIEW_SLOTS[i], ingredient == null
+                    ? namedItem(Material.LIGHT_GRAY_STAINED_GLASS_PANE, ChatColor.GRAY + "Empty", List.of())
+                    : ingredient);
+        }
+        inventory.setItem(31, namedItem(Material.BOOK, ChatColor.YELLOW + "Back to recipe book", List.of()));
+        player.openInventory(inventory);
+    }
+
     @EventHandler
     public void onInventoryClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) {
+            return;
+        }
+
+        if (event.getView().getTopInventory().getHolder() instanceof RecipeViewHolder holder) {
+            event.setCancelled(true);
+            if (event.getRawSlot() == 31 && event.getClickedInventory() == event.getView().getTopInventory()) {
+                openRecipeBook(player, holder.returnPage());
+            }
             return;
         }
 
@@ -144,11 +182,19 @@ public final class RecipiesPlugin extends JavaPlugin implements Listener, Comman
             int page = currentPage(event.getView().getTitle());
             int slot = event.getRawSlot();
             if (slot == 49) {
-                beginCreation(player);
+                if (player.hasPermission("recipies.create")) {
+                    beginCreation(player);
+                }
             } else if (slot == 45 && page > 0) {
                 openRecipeBook(player, page - 1);
             } else if (slot == 53) {
                 openRecipeBook(player, page + 1);
+            } else if (slot >= 0 && slot < PAGE_SIZE) {
+                int recipeIndex = page * PAGE_SIZE + slot;
+                List<SharedRecipe> allRecipes = new ArrayList<>(recipes.values());
+                if (recipeIndex < allRecipes.size()) {
+                    openRecipeView(player, allRecipes.get(recipeIndex), page);
+                }
             }
             return;
         }
@@ -182,6 +228,11 @@ public final class RecipiesPlugin extends JavaPlugin implements Listener, Comman
 
     @EventHandler
     public void onInventoryDrag(InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof RecipeViewHolder) {
+            event.setCancelled(true);
+            return;
+        }
+
         if (!(event.getWhoClicked() instanceof Player player)
                 || !creating.containsKey(player.getUniqueId())
                 || !(event.getView().getTopInventory() instanceof CraftingInventory inventory)) {
@@ -407,6 +458,28 @@ public final class RecipiesPlugin extends JavaPlugin implements Listener, Comman
             }
             lore.add(ChatColor.DARK_GRAY + "Created by a player");
             return lore;
+        }
+    }
+
+    private static final class RecipeViewHolder implements InventoryHolder {
+        private final int returnPage;
+        private Inventory inventory;
+
+        private RecipeViewHolder(int returnPage) {
+            this.returnPage = returnPage;
+        }
+
+        private int returnPage() {
+            return returnPage;
+        }
+
+        private void setInventory(Inventory inventory) {
+            this.inventory = inventory;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
         }
     }
 }
