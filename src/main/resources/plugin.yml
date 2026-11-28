@@ -6,7 +6,7 @@ description: A shared recipe book with player-created recipes.
 commands:
   recipies:
     description: Open the shared recipe book or, with permission, create a recipe.
-    usage: /recipies [create]
+    usage: /recipies [create|iconset <recipe>]
     aliases: [recipes]
     permission: recipies.use
 permissions:

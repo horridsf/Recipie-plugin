@@ -79,21 +79,70 @@ public final class RecipiesPlugin extends JavaPlugin implements Listener, Comman
             } else {
                 beginCreation(player);
             }
+        } else if (args.length >= 2 && args[0].equalsIgnoreCase("iconset")) {
+            if (!player.hasPermission("recipies.create")) {
+                player.sendMessage(ChatColor.RED + "You don't have permission to change recipe icons.");
+            } else {
+                setRecipeIcon(player, String.join(" ", args).substring(args[0].length() + 1));
+            }
         } else if (args.length == 0) {
             openRecipeBook(player, 0);
         } else {
-            player.sendMessage(ChatColor.YELLOW + "Use /recipies or /recipies create.");
+            player.sendMessage(ChatColor.YELLOW + "Use /recipies, /recipies create, or /recipies iconset <recipe>.");
         }
         return true;
     }
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (sender.hasPermission("recipies.create")
-                && args.length == 1 && "create".startsWith(args[0].toLowerCase())) {
-            return List.of("create");
+        if (!sender.hasPermission("recipies.create")) {
+            return List.of();
+        }
+        if (args.length == 1) {
+            List<String> suggestions = new ArrayList<>();
+            if ("create".startsWith(args[0].toLowerCase())) {
+                suggestions.add("create");
+            }
+            if ("iconset".startsWith(args[0].toLowerCase())) {
+                suggestions.add("iconset");
+            }
+            return suggestions;
+        }
+        if (args.length >= 2 && args[0].equalsIgnoreCase("iconset")) {
+            String prefix = String.join(" ", java.util.Arrays.copyOfRange(args, 1, args.length)).toLowerCase();
+            return recipes.values().stream()
+                    .map(recipe -> ChatColor.stripColor(recipe.name()))
+                    .filter(name -> name.toLowerCase().startsWith(prefix))
+                    .toList();
         }
         return List.of();
+    }
+
+    private void setRecipeIcon(Player player, String requestedName) {
+        ItemStack heldItem = player.getInventory().getItemInMainHand();
+        if (heldItem.getType().isAir()) {
+            player.sendMessage(ChatColor.RED + "Hold the item you want to use as the recipe icon.");
+            return;
+        }
+
+        String plainName = ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', requestedName)).trim();
+        Map.Entry<String, SharedRecipe> matchingEntry = recipes.entrySet().stream()
+                .filter(entry -> ChatColor.stripColor(entry.getValue().name()).equalsIgnoreCase(plainName))
+                .findFirst()
+                .orElse(null);
+        if (matchingEntry == null) {
+            player.sendMessage(ChatColor.RED + "Recipe not found: " + requestedName);
+            return;
+        }
+
+        SharedRecipe updatedRecipe = matchingEntry.getValue().withIcon(heldItem);
+        if (!saveRecipe(matchingEntry.getKey(), updatedRecipe)) {
+            player.sendMessage(ChatColor.RED + "The recipe icon could not be saved. Check the server log and try again.");
+            return;
+        }
+        recipes.put(matchingEntry.getKey(), updatedRecipe);
+        player.sendMessage(ChatColor.GREEN + "Updated the icon for " + ChatColor.GOLD + updatedRecipe.name()
+                + ChatColor.GREEN + ".");
     }
 
     private void beginCreation(Player player) {
@@ -123,7 +172,7 @@ public final class RecipiesPlugin extends JavaPlugin implements Listener, Comman
         int end = Math.min(start + PAGE_SIZE, allRecipes.size());
         for (int i = start; i < end; i++) {
             SharedRecipe recipe = allRecipes.get(i);
-            inventory.setItem(i - start, namedItem(Material.PAPER, ChatColor.GOLD + recipe.name(), recipe.ingredientLore()));
+            inventory.setItem(i - start, recipeIcon(recipe));
         }
 
         if (currentPage > 0) {
@@ -363,7 +412,8 @@ public final class RecipiesPlugin extends JavaPlugin implements Listener, Comman
                 getLogger().warning("Skipping recipe " + id + " because it has no valid ingredients.");
                 continue;
             }
-            recipes.put(id, new SharedRecipe(recipeSection.getString("name"), matrix));
+            ItemStack icon = recipeSection.getItemStack("icon");
+            recipes.put(id, new SharedRecipe(recipeSection.getString("name"), matrix, icon));
         }
         return true;
     }
@@ -391,6 +441,7 @@ public final class RecipiesPlugin extends JavaPlugin implements Listener, Comman
     private void writeRecipe(YamlConfiguration data, String id, SharedRecipe recipe) {
         String path = "recipes." + id;
         data.set(path + ".name", recipe.name());
+        data.set(path + ".icon", recipe.icon());
         ItemStack[] matrix = recipe.matrix();
         for (int slot = 0; slot < matrix.length; slot++) {
             ItemStack ingredient = matrix[slot];
@@ -408,6 +459,18 @@ public final class RecipiesPlugin extends JavaPlugin implements Listener, Comman
         meta.setLore(lore);
         item.setItemMeta(meta);
         return item;
+    }
+
+    private static ItemStack recipeIcon(SharedRecipe recipe) {
+        ItemStack icon = recipe.icon();
+        if (icon == null || icon.getType().isAir()) {
+            icon = new ItemStack(Material.PAPER);
+        }
+        ItemMeta meta = icon.getItemMeta();
+        meta.setDisplayName(ChatColor.GOLD + recipe.name());
+        meta.setLore(recipe.ingredientLore());
+        icon.setItemMeta(meta);
+        return icon;
     }
 
     private static ItemStack[] cloneMatrix(ItemStack[] matrix) {
@@ -440,14 +503,28 @@ public final class RecipiesPlugin extends JavaPlugin implements Listener, Comman
         }
     }
 
-    private record SharedRecipe(String name, ItemStack[] matrix) {
+    private record SharedRecipe(String name, ItemStack[] matrix, ItemStack icon) {
         private SharedRecipe {
             matrix = cloneMatrix(matrix);
+            icon = icon == null ? null : icon.clone();
+        }
+
+        private SharedRecipe(String name, ItemStack[] matrix) {
+            this(name, matrix, null);
         }
 
         @Override
         public ItemStack[] matrix() {
             return cloneMatrix(matrix);
+        }
+
+        @Override
+        public ItemStack icon() {
+            return icon == null ? null : icon.clone();
+        }
+
+        private SharedRecipe withIcon(ItemStack newIcon) {
+            return new SharedRecipe(name, matrix, newIcon);
         }
 
         private List<String> ingredientLore() {
